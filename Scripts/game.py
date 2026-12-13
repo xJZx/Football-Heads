@@ -266,11 +266,20 @@ class Game:
 
         if normal_x:
             self.ball.angle = -self.ball.angle
+            self.ball.velocity *= Sprite_Physics.elasticity
+        elif normal_y < 0:
+            self.ball.rect.x = (
+                post.rect.right + 1
+                if post is self.postOne
+                else post.rect.left - current.width - 1
+            )
+            self.ball.angle = 3 * math.pi / 4 if post is self.postOne else 5 * math.pi / 4
+            self.ball.velocity *= Sprite_Physics.elasticity
+            if 0 <= self.ball.velocity < 0.5:
+                self.ball.velocity += 1
         else:
             self.ball.angle = math.pi - self.ball.angle
             self.ball.velocity *= Sprite_Physics.elasticity
-            if normal_y < 0 and 0 <= self.ball.velocity < 0.5:
-                self.ball.velocity += 1
 
     def checkCollisionPostOne(self):
         self._checkCollisionPost(self.postOne)
