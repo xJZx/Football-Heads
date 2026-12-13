@@ -1,7 +1,7 @@
 import socket
 from _thread import *
 
-server = '127.0.0.1'
+server = '0.0.0.0'
 port = 5555
 thread_count = 0
 

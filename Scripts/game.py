@@ -255,6 +255,30 @@ class Game:
 
         return False
 
+    def resolvePlayerCollision(self, previous_player_one_rect, previous_player_two_rect):
+        collisions = (
+            (self.playerOne, self.playerTwo, previous_player_one_rect, previous_player_two_rect),
+            (self.playerTwo, self.playerOne, previous_player_two_rect, previous_player_one_rect),
+        )
+
+        for player, other, previous_rect, previous_other_rect in collisions:
+            if not player.rect.colliderect(other.rect):
+                continue
+
+            if (player.rect.top > previous_rect.top
+                    and previous_rect.bottom <= previous_other_rect.top
+                    and player.rect.bottom >= other.rect.top):
+                player.rect.bottom = other.rect.top
+                player.isJumping = False
+                player.currentJumpCount = player.jumpCount
+                player.jump_force = 0
+            elif (player.rect.top < previous_rect.top
+                    and previous_rect.top >= previous_other_rect.bottom
+                    and player.rect.top <= other.rect.bottom):
+                player.rect.top = other.rect.bottom
+                player.currentJumpCount = -1
+                player.jump_force = 0
+
     def goal_animation(self):
         if not self.scored:
             return
@@ -446,6 +470,8 @@ class Game:
             #print(self.playerOne.velocity)
             #print(self.playerTwo.velocity)
 
+            previous_player_one_rect = self.playerOne.rect.copy()
+            previous_player_two_rect = self.playerTwo.rect.copy()
             keys = pygame.key.get_pressed()
 
             if not self.playerTwo.isJumping:
@@ -462,6 +488,7 @@ class Game:
             else:
                 self.playerOne.jump()
 
+            self.resolvePlayerCollision(previous_player_one_rect, previous_player_two_rect)
             self.checkCollisionPlayer(self.ball, self.playerOne)
             self.checkCollisionPlayer(self.ball, self.playerTwo)
             self.checkCollisionPostTwo()
@@ -606,6 +633,8 @@ class Game:
             # print(self.playerOne.velocity)
             # print(self.playerTwo.velocity)
 
+            previous_player_one_rect = self.playerOne.rect.copy()
+            previous_player_two_rect = self.playerTwo.rect.copy()
             keys = pygame.key.get_pressed()
 
             if not self.playerTwo.isJumping:
@@ -622,6 +651,7 @@ class Game:
             else:
                 self.playerOne.jump()
 
+            self.resolvePlayerCollision(previous_player_one_rect, previous_player_two_rect)
             self.checkCollisionPlayer(self.ball, self.playerOne)
             self.checkCollisionPlayer(self.ball, self.playerTwo)
             self.checkCollisionPostTwo()
@@ -709,8 +739,6 @@ class Game:
         pygame.display.flip()
 
     def run_client_thread(self):
-        # server_addr = '127.0.0.1'
-        # server_addr = '25.55.55.115' # JZ
         server_addr = '25.21.150.251' # Chuktor
         port = 5555
 
@@ -832,9 +860,7 @@ class Game:
         self._put_latest(self.host_state_queue, self.get_network_state())
 
     def run_server_thread(self):
-        # server = '127.0.0.1'
-        # server = '25.55.55.115' # JZ
-        server = '25.21.150.251' # Chuktor
+        server = '0.0.0.0' # Chuktor
         port = 5555
 
         print("run_server_thread STARTED!!!!")
