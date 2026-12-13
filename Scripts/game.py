@@ -27,53 +27,62 @@ class Game:
         # Initialize Pygame
         pygame.init()
 
-        # Set up the display
-        WIDTH = 1920
-        HEIGHT = 1080
-        self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
+        # Use the monitor's native resolution while preserving the original arena proportions.
+        self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+        self.scale_x = self.screen.get_width() / 1920
+        self.scale_y = self.screen.get_height() / 1080
 
         # Load the background image
-        self.background = pygame.image.load(background_image_path)
+        self.background = pygame.transform.scale(
+            pygame.image.load(background_image_path), self.screen.get_size())
 
         # Draw the background image
         self.screen.blit(self.background, (0, 0))
 
-        self.lower_bounds = 760
+        self.lower_bounds = round(760 * self.scale_y)
 
-        self.left_foot_offset_X = 60
-        self.left_foot_offset_Y = 130
-        self.right_foot_offset_X = 60
-        self.right_foot_offset_Y = 130
+        self.left_foot_offset_X = round(60 * self.scale_x)
+        self.left_foot_offset_Y = round(130 * self.scale_y)
+        self.right_foot_offset_X = round(60 * self.scale_x)
+        self.right_foot_offset_Y = round(130 * self.scale_y)
 
         self.playerOne = Player("left")
-        self.player_one_startPos = (100, self.lower_bounds - self.playerOne.rect.height)
+        self.player_one_startPos = (
+            round(100 * self.scale_x), self.lower_bounds - self.playerOne.rect.height)
         self.playerOne.rect.x = self.player_one_startPos[0]
         self.playerOne.rect.y = self.player_one_startPos[1]
+        self.playerOne.jump_start_y = self.playerOne.rect.y
 
         self.footOne = Foot("left")
         self.footOne.rect.x = self.playerOne.rect.x + self.left_foot_offset_X
         self.footOne.rect.y = self.playerOne.rect.y + self.left_foot_offset_Y
 
         self.playerTwo = Player("right")
-        self.player_two_startPos = (1600, self.lower_bounds - self.playerTwo.rect.height)
+        self.player_two_startPos = (
+            round(1600 * self.scale_x), self.lower_bounds - self.playerTwo.rect.height)
         self.playerTwo.rect.x = self.player_two_startPos[0]
         self.playerTwo.rect.y = self.player_two_startPos[1]
+        self.playerTwo.jump_start_y = self.playerTwo.rect.y
 
         self.footTwo = Foot("right")
         self.footTwo.rect.x = self.playerTwo.rect.x - self.left_foot_offset_X
         self.footTwo.rect.y = self.playerTwo.rect.y + self.left_foot_offset_Y
 
         self.ball = Ball()
-        self.ball_start_pos = (960, 400)
+        self.ball_start_pos = (
+            round(960 * self.scale_x), round(400 * self.scale_y))
         self.ball.rect.x = self.ball_start_pos[0]
         self.ball.rect.y = self.ball_start_pos[1]
         self.collisionTolerance = 10
 
-        self.postOne = Post(0, 340)
-        self.postTwo = Post(self.screen.get_width() - self.postOne.rect.width, 340)
+        self.postOne = Post(0, round(340 * self.scale_y))
+        self.postTwo = Post(
+            self.screen.get_width() - self.postOne.rect.width, round(340 * self.scale_y))
 
-        self.goalOne = Goal(0, 360, 'left')
-        self.goalTwo = Goal(self.screen.get_width() - self.goalOne.rect.width, 360, 'right')
+        self.goalOne = Goal(0, round(360 * self.scale_y), 'left')
+        self.goalTwo = Goal(
+            self.screen.get_width() - self.goalOne.rect.width,
+            round(360 * self.scale_y), 'right')
 
         self.ball.draw_ball(self.screen)
         self.playerOne.draw_player(self.screen)
@@ -101,7 +110,7 @@ class Game:
         self.network_stopped = Event()
 
         self.score = [0, 0]
-        self.my_font = pygame.font.SysFont("monospace", 82)
+        self.my_font = pygame.font.SysFont("monospace", round(82 * self.scale_y))
 
         self.all_sprites = [self.playerOne, self.playerTwo, self.ball]
         # all_sprites = pygame.sprite.Group()
@@ -262,6 +271,22 @@ class Game:
         )
 
         for player, other, previous_rect, previous_other_rect in collisions:
+            if player.returned_to_floor:
+                if player.rect.colliderect(other.rect):
+                    left_x = other.rect.left - player.rect.width
+                    right_x = other.rect.right
+                    can_move_left = left_x >= 0
+                    can_move_right = right_x + player.rect.width <= self.screen.get_width()
+                    left_space = other.rect.left
+                    right_space = self.screen.get_width() - other.rect.right
+
+                    if can_move_right and (not can_move_left or right_space >= left_space):
+                        player.rect.left = right_x
+                    elif can_move_left:
+                        player.rect.left = left_x
+                player.returned_to_floor = False
+                continue
+
             if not player.rect.colliderect(other.rect):
                 continue
 
@@ -269,15 +294,25 @@ class Game:
                     and previous_rect.bottom <= previous_other_rect.top
                     and player.rect.bottom >= other.rect.top):
                 player.rect.bottom = other.rect.top
-                player.isJumping = False
-                player.currentJumpCount = player.jumpCount
-                player.jump_force = 0
+                floor_top = self.lower_bounds - player.rect.height
+                if not (player.isJumping and player.jump_start_y < floor_top):
+                    player.isJumping = False
+                    player.currentJumpCount = player.jumpCount
+                    player.jump_force = 0
             elif (player.rect.top < previous_rect.top
                     and previous_rect.top >= previous_other_rect.bottom
                     and player.rect.top <= other.rect.bottom):
                 player.rect.top = other.rect.bottom
-                player.currentJumpCount = -1
+                player.currentJumpCount = -player.jumpCount
                 player.jump_force = 0
+
+        for player in (self.playerOne, self.playerTwo):
+            if player.rect.bottom > self.lower_bounds:
+                player.rect.bottom = self.lower_bounds
+                if player.isJumping and player.currentJumpCount < 0:
+                    player.isJumping = False
+                    player.currentJumpCount = player.jumpCount
+                    player.jump_force = 0
 
     def goal_animation(self):
         if not self.scored:
@@ -301,7 +336,7 @@ class Game:
 
     def display_score(self):
         self.score_text = self.my_font.render(f"{self.score[0]} : {self.score[1]}", True, (0, 0, 255))
-        self.screen.blit(self.score_text, (845, 20))
+        self.screen.blit(self.score_text, (round(845 * self.scale_x), round(20 * self.scale_y)))
 
     def update_foot(self, player, foot):
         if player.player_side == "left":
@@ -477,16 +512,18 @@ class Game:
             if not self.playerTwo.isJumping:
                 if keys[pygame.K_UP]:
                     self.playerTwo.isJumping = True
+                    self.playerTwo.jump_start_y = self.playerTwo.rect.y
 
             else:
-                self.playerTwo.jump()
+                self.playerTwo.jump(self.lower_bounds)
 
             if not self.playerOne.isJumping:
                 if keys[pygame.K_w]:
                     self.playerOne.isJumping = True
+                    self.playerOne.jump_start_y = self.playerOne.rect.y
 
             else:
-                self.playerOne.jump()
+                self.playerOne.jump(self.lower_bounds)
 
             self.resolvePlayerCollision(previous_player_one_rect, previous_player_two_rect)
             self.checkCollisionPlayer(self.ball, self.playerOne)
@@ -640,16 +677,18 @@ class Game:
             if not self.playerTwo.isJumping:
                 if self.player_two_jump_pressed:
                     self.playerTwo.isJumping = True
+                    self.playerTwo.jump_start_y = self.playerTwo.rect.y
 
             else:
-                self.playerTwo.jump()
+                self.playerTwo.jump(self.lower_bounds)
 
             if not self.playerOne.isJumping:
                 if keys[pygame.K_w]:
                     self.playerOne.isJumping = True
+                    self.playerOne.jump_start_y = self.playerOne.rect.y
 
             else:
-                self.playerOne.jump()
+                self.playerOne.jump(self.lower_bounds)
 
             self.resolvePlayerCollision(previous_player_one_rect, previous_player_two_rect)
             self.checkCollisionPlayer(self.ball, self.playerOne)

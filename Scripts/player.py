@@ -24,6 +24,8 @@ class Player(Sprite_Physics):
         self.jumpCount = 8
         self.currentJumpCount = self.jumpCount
         self.jump_force = 0
+        self.jump_start_y = 0
+        self.returned_to_floor = False
         self.current_state = "default"
 
         self.game_path = os.getcwd()
@@ -69,7 +71,7 @@ class Player(Sprite_Physics):
     #         self.currentJumpCount = self.jumpCount
     #         self.isJumping = False
 
-    def jump(self):
+    def jump(self, arena_floor=None):
         self.jump_force = self.currentJumpCount
 
         if self.currentJumpCount >= -self.jumpCount:
@@ -84,6 +86,10 @@ class Player(Sprite_Physics):
             self.currentJumpCount = self.jumpCount
             self.jump_force = 0
             self.isJumping = False
+            if arena_floor is not None:
+                self.returned_to_floor = self.jump_start_y < arena_floor - self.rect.height
+                self.rect.bottom = arena_floor
+                self.jump_start_y = self.rect.y
 
     def change_state(self, target_state):
         self.current_state = target_state
