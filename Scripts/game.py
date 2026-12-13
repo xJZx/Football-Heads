@@ -71,7 +71,7 @@ class Game:
             round(960 * self.scale_x), round(400 * self.scale_y))
         self.ball.rect.x = self.ball_start_pos[0]
         self.ball.rect.y = self.ball_start_pos[1]
-        self.collisionTolerance = 10
+        self.ball.previous_rect = self.ball.rect.copy()
 
         self.postOne = Post(0, round(340 * self.scale_y))
         self.postTwo = Post(
@@ -186,49 +186,95 @@ class Game:
                 ball.rect.x += math.sin(angle)
                 ball.rect.y -= math.cos(angle)
 
-    def checkCollisionPostOne(self):
-        if self.ball.rect.colliderect(self.postOne):
+    def _checkCollisionPost(self, post):
+        previous = self.ball.previous_rect
+        current = self.ball.rect
+        start_x, start_y = previous.center
+        end_x, end_y = current.center
+        dx = end_x - start_x
+        dy = end_y - start_y
 
-            if abs(self.postOne.rect.top - self.ball.rect.bottom) < self.ball.velocity + self.collisionTolerance and (math.pi / 2) < self.ball.angle < (math.pi * 1.5): # hit from top
+        # Expand the post by the ball size so the ball center can be swept as a point.
+        left = post.rect.left - current.width / 2
+        right = post.rect.right + current.width / 2
+        top = post.rect.top - current.height / 2
+        bottom = post.rect.bottom + current.height / 2
+
+        normal_x = 0
+        normal_y = 0
+        if left <= start_x <= right and top <= start_y <= bottom:
+            distances = (
+                (start_x - left, -1, 0),
+                (right - start_x, 1, 0),
+                (start_y - top, 0, -1),
+                (bottom - start_y, 0, 1),
+            )
+            _, normal_x, normal_y = min(distances)
+            impact_time = 0
+        else:
+            if dx > 0:
+                entry_x, exit_x = (left - start_x) / dx, (right - start_x) / dx
+                entry_normal_x = -1
+            elif dx < 0:
+                entry_x, exit_x = (right - start_x) / dx, (left - start_x) / dx
+                entry_normal_x = 1
+            else:
+                if not left <= start_x <= right:
+                    return
+                entry_x, exit_x = float("-inf"), float("inf")
+                entry_normal_x = 0
+
+            if dy > 0:
+                entry_y, exit_y = (top - start_y) / dy, (bottom - start_y) / dy
+                entry_normal_y = -1
+            elif dy < 0:
+                entry_y, exit_y = (bottom - start_y) / dy, (top - start_y) / dy
+                entry_normal_y = 1
+            else:
+                if not top <= start_y <= bottom:
+                    return
+                entry_y, exit_y = float("-inf"), float("inf")
+                entry_normal_y = 0
+
+            impact_time = max(entry_x, entry_y)
+            if (impact_time > min(exit_x, exit_y)
+                    or impact_time < 0 or impact_time > 1):
+                return
+
+            if entry_x > entry_y:
+                normal_x = entry_normal_x
+            else:
+                normal_y = entry_normal_y
+
+        center_x = start_x + dx * impact_time
+        center_y = start_y + dy * impact_time
+        if normal_x < 0:
+            current.x = post.rect.left - current.width
+            current.y = round(center_y - current.height / 2)
+        elif normal_x > 0:
+            current.x = post.rect.right
+            current.y = round(center_y - current.height / 2)
+        elif normal_y < 0:
+            current.x = round(center_x - current.width / 2)
+            current.y = post.rect.top - current.height
+        else:
+            current.x = round(center_x - current.width / 2)
+            current.y = post.rect.bottom
+
+        if dx * normal_x + dy * normal_y < 0:
+            if normal_x:
+                self.ball.angle = -self.ball.angle
+            else:
                 self.ball.angle = math.pi - self.ball.angle
                 self.ball.velocity *= Sprite_Physics.elasticity
-                if 0 <= self.ball.velocity < 0.5:
+                if normal_y < 0 and 0 <= self.ball.velocity < 0.5:
                     self.ball.velocity += 1
 
-            elif abs(self.postOne.rect.bottom - self.ball.rect.top) < self.ball.velocity + self.collisionTolerance and 0 < abs(self.ball.angle) < (math.pi / 2): # hit from bottom
-                self.ball.angle = math.pi - self.ball.angle
-                self.ball.velocity *= Sprite_Physics.elasticity
-
-            elif abs(self.postOne.rect.right - self.ball.rect.left) < self.ball.velocity + self.collisionTolerance and (self.ball.angle <= 0 or math.pi <= self.ball.angle <= (math.pi * 1.5)): # hit from right
-                if self.ball.angle < 0:
-                    self.ball.angle = math.pi - self.ball.angle
-
-                else:
-                    self.ball.angle = -self.ball.angle
-
-
-            # self.ball.velocity *= Sprite_Physics.elasticity
+    def checkCollisionPostOne(self):
+        self._checkCollisionPost(self.postOne)
 
     def checkCollisionPostTwo(self):
-        if self.ball.rect.colliderect(self.postTwo):
-
-            if abs(self.postTwo.rect.top - self.ball.rect.bottom) < self.ball.velocity + self.collisionTolerance and (math.pi / 2) < self.ball.angle < (math.pi * 1.5): # hit from top
-                self.ball.angle = math.pi - self.ball.angle
-                self.ball.velocity *= Sprite_Physics.elasticity
-                if 0 <= self.ball.velocity < 0.5:
-                    self.ball.velocity += 1
-
-            elif abs(self.postTwo.rect.bottom - self.ball.rect.top) < self.ball.velocity + self.collisionTolerance and 0 < abs(self.ball.angle) < (math.pi / 2): # hit from bottom
-                self.ball.angle = math.pi - self.ball.angle
-                self.ball.velocity *= Sprite_Physics.elasticity
-
-            elif abs(self.postTwo.rect.left - self.ball.rect.right) < self.ball.velocity + self.collisionTolerance and 0 < self.ball.angle < math.pi: # hit from left
-                if 0 < self.ball.angle < math.pi:
-                    self.ball.angle = -self.ball.angle
-                else:
-                    self.ball.angle = math.pi + self.ball.angle
-
-            # self.ball.velocity *= Sprite_Physics.elasticity
+        self._checkCollisionPost(self.postTwo)
 
     def checkGoalLeft(self):
         if self.ball.rect.colliderect(self.goalOne) and abs(self.ball.rect.right - self.goalOne.rect.right) < self.ball.velocity:
@@ -330,6 +376,7 @@ class Game:
             self.ball.rect.x = self.ball_start_pos[0]
             self.ball.rect.y = self.ball_start_pos[1]
             self.ball.init_ball()
+            self.ball.previous_rect = self.ball.rect.copy()
 
             self.playerOne.rect.x = self.player_one_startPos[0]
             self.playerOne.rect.y = self.player_one_startPos[1]
@@ -831,6 +878,7 @@ class Game:
     def apply_network_state(self, state):
         self.ball.rect.x = state['ball_x']
         self.ball.rect.y = state['ball_y']
+        self.ball.previous_rect = self.ball.rect.copy()
         self.ball.angle = state['ball_angle']
         if state['ball_angry']:
             self.ball.make_angry()
