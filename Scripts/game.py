@@ -265,19 +265,33 @@ class Game:
             current.y = post.rect.bottom
 
         if normal_x:
+            self.ball.post_top_stuck_frames = 0
             self.ball.angle = -self.ball.angle
             self.ball.velocity *= Sprite_Physics.elasticity
         elif normal_y < 0:
-            self.ball.rect.x = (
-                post.rect.right + 1
-                if post is self.postOne
-                else post.rect.left - current.width - 1
-            )
-            self.ball.angle = 3 * math.pi / 4 if post is self.postOne else 5 * math.pi / 4
+            self.ball.angle = math.pi - self.ball.angle
             self.ball.velocity *= Sprite_Physics.elasticity
-            if 0 <= self.ball.velocity < 0.5:
-                self.ball.velocity += 1
+            if abs(math.sin(self.ball.angle) * self.ball.velocity) <= 0.5:
+                self.ball.post_top_stuck_frames += 1
+            else:
+                self.ball.post_top_stuck_frames = 0
+
+            if self.ball.post_top_stuck_frames >= 8:
+                self.ball.rect.x = (
+                    post.rect.right + 1
+                    if post is self.postOne
+                    else post.rect.left - current.width - 1
+                )
+                self.ball.angle = (
+                    3 * math.pi / 4
+                    if post is self.postOne
+                    else 5 * math.pi / 4
+                )
+                self.ball.post_top_stuck_frames = 0
+                if self.ball.velocity < 1:
+                    self.ball.velocity = 1
         else:
+            self.ball.post_top_stuck_frames = 0
             self.ball.angle = math.pi - self.ball.angle
             self.ball.velocity *= Sprite_Physics.elasticity
 
@@ -325,7 +339,7 @@ class Game:
             (self.playerTwo, self.playerOne, previous_player_two_rect, previous_player_one_rect),
         )
 
-        for player, other, _, _ in collisions:
+        for player, other, previous_rect, previous_other_rect in collisions:
             horizontal_overlap = (
                 player.rect.right > other.rect.left
                 and player.rect.left < other.rect.right
@@ -333,6 +347,17 @@ class Game:
             supported_by_player = (
                 horizontal_overlap and player.rect.bottom == other.rect.top
             )
+            was_supported_by_player = (
+                previous_rect.right > previous_other_rect.left
+                and previous_rect.left < previous_other_rect.right
+                and previous_rect.bottom == previous_other_rect.top
+            )
+
+            if was_supported_by_player and not player.isJumping and horizontal_overlap:
+                player.rect.bottom = other.rect.top
+                player.fall_velocity = 0
+                player.isFalling = False
+                supported_by_player = True
 
             if not player.isJumping and player.rect.bottom < self.lower_bounds:
                 if supported_by_player:

@@ -24,6 +24,7 @@ class Ball(Sprite_Physics):
         self.image = pygame.image.load(self.default_texture_path).convert_alpha()
         self.rect = self.image.get_rect()
         self.previous_rect = self.rect.copy()
+        self.post_top_stuck_frames = 0
         self.is_angry = False
 
     def move(self):
