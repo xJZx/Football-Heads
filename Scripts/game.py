@@ -4,9 +4,11 @@ import pygame
 import os
 import time
 import socket
+import queue
+from threading import Event, Thread
 
-from Scripts.foot import Foot
-from Scripts.goal import Goal
+from foot import Foot
+from goal import Goal
 from sprite_physics import Sprite_Physics
 from player import Player
 from ball import Ball
@@ -92,6 +94,11 @@ class Game:
         self.right_down = False
         self.kick_right = False
         self.player_two_jump_pressed = False
+
+        self.client_input_queue = queue.Queue(maxsize=1)
+        self.client_state_queue = queue.Queue(maxsize=1)
+        self.host_state_queue = queue.Queue(maxsize=1)
+        self.network_stopped = Event()
 
         self.score = [0, 0]
         self.my_font = pygame.font.SysFont("monospace", 82)
@@ -490,6 +497,7 @@ class Game:
 
         while True:
             pygame.time.delay(20)
+            self._apply_latest_client_input()
 
             # even handling for server-client side (player one)
             for event in pygame.event.get():
@@ -634,6 +642,7 @@ class Game:
             # Update the display
             self.refresh()
             pygame.display.update()
+            self._publish_host_state()
 
     def run_online_client(self):
 
@@ -678,6 +687,10 @@ class Game:
                     elif event.key == pygame.K_p:
                         self.kick_right = False
 
+            latest_state = self._get_latest(self.client_state_queue)
+            if latest_state is not None:
+                self.apply_network_state(latest_state)
+
             self.display_score()
             self.refresh()
 
@@ -696,64 +709,138 @@ class Game:
         pygame.display.flip()
 
     def run_client_thread(self):
-        server_addr = '127.0.0.1'
+        # server_addr = '127.0.0.1'
+        # server_addr = '25.55.55.115' # JZ
+        server_addr = '25.21.150.251' # Chuktor
         port = 5555
 
         client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        client_socket.connect((server_addr, port))
+        client_socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
+        def receive_states():
+            with client_socket.makefile('rb') as connection:
+                while True:
+                    data_from_server = connection.readline()
+                    if not data_from_server:
+                        break
+
+                    server_data = json.loads(data_from_server.decode('utf-8'))
+                    self._put_latest(self.client_state_queue, server_data)
+
+            self.network_stopped.set()
+
+        receiver = Thread(target=receive_states, daemon=True)
+        receiver.start()
 
         try:
-            client_socket.connect((server_addr, port))
-        except socket.error as e:
-            str(e)
+            while not self.network_stopped.is_set():
+                data_to_send = {'left_pressed': self.left_down,
+                                'right_pressed': self.right_down,
+                                'up_pressed': self.player_two_jump_pressed,
+                                'kick_pressed': self.kick_right}
 
-        while True:
-            # left pressed, right pressed, up_pressed, kick_pressed
-            data_to_send = {'left_pressed': self.left_down,
-                            'right_pressed': self.right_down,
-                            'up_pressed': self.player_two_jump_pressed,
-                            'kick_pressed': self.kick_right}
+                client_socket.sendall(json.dumps(data_to_send).encode('utf-8') + b'\n')
+                time.sleep(0.02)
+        finally:
+            client_socket.close()
+            self.network_stopped.set()
 
-            json_data = json.dumps(data_to_send).encode('utf-8')
+    def get_network_state(self):
+        return {'ball_x': self.ball.rect.x,
+                'ball_y': self.ball.rect.y,
+                'ball_angle': self.ball.angle,
+                'ball_angry': self.ball.is_angry,
+                'player_one_x': self.playerOne.rect.x,
+                'player_one_y': self.playerOne.rect.y,
+                'player_one_state': self.playerOne.current_state,
+                'foot_one_x': self.footOne.rect.x,
+                'foot_one_y': self.footOne.rect.y,
+                'foot_one_angle': self.footOne.foot_angle,
+                'player_two_x': self.playerTwo.rect.x,
+                'player_two_y': self.playerTwo.rect.y,
+                'player_two_state': self.playerTwo.current_state,
+                'foot_two_x': self.footTwo.rect.x,
+                'foot_two_y': self.footTwo.rect.y,
+                'foot_two_angle': self.footTwo.foot_angle,
+                'score': self.score,
+                'control': self.control}
 
-            client_socket.send(json_data)
+    def apply_network_state(self, state):
+        self.ball.rect.x = state['ball_x']
+        self.ball.rect.y = state['ball_y']
+        self.ball.angle = state['ball_angle']
+        if state['ball_angry']:
+            self.ball.make_angry()
+        else:
+            self.ball.make_happy()
 
-            data_from_server = client_socket.recv(2048)
-            json_objects = data_from_server.split(b'\n')
-            for json_object in json_objects:
-                try:
-                    server_data = json.loads(json_object.decode('utf-8'))
+        self.playerOne.rect.x = state['player_one_x']
+        self.playerOne.rect.y = state['player_one_y']
+        if self.playerOne.current_state != state['player_one_state']:
+            self.playerOne.change_state(state['player_one_state'])
 
-                    # left pressed, right pressed, up_pressed, kick_pressed
-                    self.ball.rect.x = server_data['ball_x']
-                    self.ball.rect.y = server_data['ball_y']
-                    self.playerOne.rect.x = server_data['player_one_x']
-                    self.playerOne.rect.y = server_data['player_one_y']
-                    self.footOne.rect.x = server_data['foot_one_x']
-                    self.footOne.rect.y = server_data['foot_one_y']
-                    self.playerTwo.rect.x = server_data['player_two_x']
-                    self.playerTwo.rect.y = server_data['player_two_y']
-                    self.footTwo.rect.x = server_data['foot_two_x']
-                    self.footTwo.rect.y = server_data['foot_two_y']
-                    self.score = server_data['score']
+        if self.footOne.foot_angle != state['foot_one_angle']:
+            self.footOne.foot_angle = state['foot_one_angle']
+            self.footOne.rotate_foot()
+        self.footOne.rect.x = state['foot_one_x']
+        self.footOne.rect.y = state['foot_one_y']
 
-                except json.decoder.JSONDecodeError:
-                    pass
+        self.playerTwo.rect.x = state['player_two_x']
+        self.playerTwo.rect.y = state['player_two_y']
+        if self.playerTwo.current_state != state['player_two_state']:
+            self.playerTwo.change_state(state['player_two_state'])
 
+        if self.footTwo.foot_angle != state['foot_two_angle']:
+            self.footTwo.foot_angle = state['foot_two_angle']
+            self.footTwo.rotate_foot()
+        self.footTwo.rect.x = state['foot_two_x']
+        self.footTwo.rect.y = state['foot_two_y']
 
-        client_socket.close()
+        self.score = state['score']
+        self.control = state['control']
+
+    @staticmethod
+    def _put_latest(target_queue, value):
+        try:
+            target_queue.put_nowait(value)
+        except queue.Full:
+            try:
+                target_queue.get_nowait()
+            except queue.Empty:
+                pass
+            target_queue.put_nowait(value)
+
+    @staticmethod
+    def _get_latest(source_queue):
+        try:
+            return source_queue.get_nowait()
+        except queue.Empty:
+            return None
+
+    def _apply_latest_client_input(self):
+        client_data = self._get_latest(self.client_input_queue)
+        if client_data is None:
+            return
+
+        self.left_down = client_data['left_pressed']
+        self.right_down = client_data['right_pressed']
+        self.kick_right = client_data['kick_pressed']
+        self.player_two_jump_pressed = client_data['up_pressed']
+
+    def _publish_host_state(self):
+        self._put_latest(self.host_state_queue, self.get_network_state())
 
     def run_server_thread(self):
-        server = '127.0.0.1'
+        # server = '127.0.0.1'
+        # server = '25.55.55.115' # JZ
+        server = '25.21.150.251' # Chuktor
         port = 5555
 
         print("run_server_thread STARTED!!!!")
 
         server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-
-        try:
-            server_socket.bind((server, port))
-        except socket.error as e:
-            str(e)
+        server_socket.bind((server, port))
 
         server_socket.listen(1)
         print("Waiting for a connection, Server Started")
@@ -761,41 +848,32 @@ class Game:
         # connection is an object representing what is connected
         connection, address = server_socket.accept()
         print("Connected to: ", address)
+        connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
-        while True:
-            # ball_x, ball_y, p1_x, p1_y, f1_x, f1_y, p2_x, p2_y, f2_x, f2_y, score_left, score_right
-            data_to_send = {'ball_x': self.ball.rect.x,
-                            'ball_y': self.ball.rect.y,
-                            'player_one_x': self.playerOne.rect.x,
-                            'player_one_y': self.playerOne.rect.y,
-                            'foot_one_x': self.footOne.rect.x,
-                            'foot_one_y': self.footOne.rect.y,
-                            'player_two_x': self.playerTwo.rect.x,
-                            'player_two_y': self.playerTwo.rect.y,
-                            'foot_two_x': self.footTwo.rect.x,
-                            'foot_two_y': self.footTwo.rect.y,
-                            'score': self.score}
+        def receive_inputs():
+            with connection.makefile('rb') as connection_stream:
+                while True:
+                    data_from_client = connection_stream.readline()
+                    if not data_from_client:
+                        break
 
-            json_data = json.dumps(data_to_send).encode('utf-8')
+                    client_data = json.loads(data_from_client.decode('utf-8'))
+                    self._put_latest(self.client_input_queue, client_data)
 
-            connection.send(json_data)
+            self.network_stopped.set()
 
-            data_from_client = connection.recv(2048)
-            json_objects = data_from_client.split(b'\n')
-            for json_object in json_objects:
+        receiver = Thread(target=receive_inputs, daemon=True)
+        receiver.start()
 
+        try:
+            while not self.network_stopped.is_set():
                 try:
-                    client_data = json.loads(json_object.decode('utf-8'))
+                    data_to_send = self.host_state_queue.get(timeout=0.1)
+                except queue.Empty:
+                    continue
 
-                    # left pressed, right pressed, up_pressed, kick_pressed
-                    self.left_down = client_data['left_pressed']
-                    self.right_down = client_data['right_pressed']
-                    self.kick_right = client_data['kick_pressed']
-                    self.player_two_jump_pressed = client_data['up_pressed']
-
-                except json.decoder.JSONDecodeError:
-                    pass
-
-
-
-        server_socket.close()
+                connection.sendall(json.dumps(data_to_send).encode('utf-8') + b'\n')
+        finally:
+            connection.close()
+            server_socket.close()
+            self.network_stopped.set()

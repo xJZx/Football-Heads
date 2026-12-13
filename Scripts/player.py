@@ -24,6 +24,7 @@ class Player(Sprite_Physics):
         self.jumpCount = 8
         self.currentJumpCount = self.jumpCount
         self.jump_force = 0
+        self.current_state = "default"
 
         self.game_path = os.getcwd()
         self.root_dir = os.path.dirname(self.game_path)
@@ -85,6 +86,7 @@ class Player(Sprite_Physics):
             self.isJumping = False
 
     def change_state(self, target_state):
+        self.current_state = target_state
         if target_state == "lost":
             self.image = pygame.image.load(self.lost_texture_path).convert_alpha()
         elif target_state == "default":

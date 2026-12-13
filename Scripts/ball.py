@@ -23,6 +23,7 @@ class Ball(Sprite_Physics):
         self.angry_texture_path = os.path.join(self.root_dir, r'Textures\ball_faf.png')
         self.image = pygame.image.load(self.default_texture_path).convert_alpha()
         self.rect = self.image.get_rect()
+        self.is_angry = False
 
     def move(self):
         move_vector = (self.angle, self.velocity)
@@ -33,10 +34,14 @@ class Ball(Sprite_Physics):
         self.rect.y -= math.cos(self.angle) * self.velocity
 
     def make_angry(self):
-        self.image = pygame.image.load(self.angry_texture_path).convert_alpha()
+        if not self.is_angry:
+            self.image = pygame.image.load(self.angry_texture_path).convert_alpha()
+            self.is_angry = True
 
     def make_happy(self):
-        self.image = pygame.image.load(self.default_texture_path).convert_alpha()
+        if self.is_angry:
+            self.image = pygame.image.load(self.default_texture_path).convert_alpha()
+            self.is_angry = False
 
     @staticmethod
     def add_vectors(vector1, vector2):

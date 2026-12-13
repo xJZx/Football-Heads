@@ -34,8 +34,9 @@ class Menu:
 
     def host_online(self):
         self.root.destroy()
-        # trzeba func reference LOL
+        # smarts, main thread cannot run as a thread ;)
         # game_thread = Thread(target=self.game_instance.run_online_host)
+        # trzeba func reference LOL
         tcp_thread = Thread(target=self.game_instance.run_server_thread)
 
         # game_thread.start()
@@ -49,6 +50,7 @@ class Menu:
 
     def join_online(self):
         self.root.destroy()
+        # smarts, main thread cannot run as a thread ;)
         # game_thread = Thread(target=self.game_instance.run_online_client)
         tcp_thread = Thread(target=self.game_instance.run_client_thread)
 
